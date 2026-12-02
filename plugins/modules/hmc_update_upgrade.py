@@ -338,13 +338,7 @@ def command_option_checker(config):
 
 
 def hmc_ssh_cmd(params, remote_cmd):
-    """Build the argument list for running remote_cmd on the HMC over sshpass/ssh.
-
-    No local shell is involved, so user/password/host are always exactly one argument each.
-    '--' ends ssh option parsing so a value such as hmc_user='-oProxyCommand=...' cannot be
-    taken as an ssh option. remote_cmd is a string that the HMC shell will parse, so any
-    user supplied value inside it must be quoted with shlex.quote by the caller.
-    """
+    """Build the argument list for running remote_cmd on the HMC over sshpass/ssh."""
     hmc_user = params['hmc_auth']['username']
     password = params['hmc_auth']['password']
     hmc_host = params['hmc_host']
