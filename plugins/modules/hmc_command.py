@@ -19,8 +19,6 @@ author:
 short_description: Execute HMC command
 notes:
     - This module supports passwordless authentication.
-    - The I(cmd) value is passed unmodified to the HMC shell, which interprets it, so pipes and quoting work as on the HMC.
-      Do not build I(cmd) from untrusted input.
 description:
     - Generic module that can execute any HMC CLI command.
     - The given command will be executed on all selected HMCs.
@@ -100,9 +98,8 @@ def run_hmc_adhoc_command(module, params):
     changed = False
     result = None
 
-    hmc_conn = HmcCliConnection(module, hmc_host, hmc_user, password)
-
     try:
+        hmc_conn = HmcCliConnection(module, hmc_host, hmc_user, password)
         result = hmc_conn.execute(cmd)
         output = (result.strip('\n')).split('\n')
         changed = True

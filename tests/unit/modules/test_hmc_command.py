@@ -45,3 +45,15 @@ def test_hmc_error_fails_the_module(mocker):
     with pytest.raises(SystemExit):
         hmc_command.run_hmc_adhoc_command(module, params)
     assert "boom" in module.fail_json.call_args.kwargs['msg']
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1; id", "$(id)", "-oProxyCommand=x", ""])
+def test_invalid_hmc_host_fails_the_module_cleanly(mocker, host):
+    hmc_command = importlib.import_module(IMPORT_HMC_COMMAND)
+    module = mocker.MagicMock()
+    module.fail_json.side_effect = SystemExit
+    params = {'hmc_host': host, 'hmc_auth': hmc_auth, 'cmd': 'lshmc -V'}
+    with pytest.raises(SystemExit):
+        hmc_command.run_hmc_adhoc_command(module, params)
+    assert "Invalid hmc_host value" in module.fail_json.call_args.kwargs['msg']
+    module.run_command.assert_not_called()
