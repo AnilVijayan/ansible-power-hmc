@@ -26,7 +26,7 @@ def test_ping_test_uses_argument_list_and_no_shell(mocker):
     hmc, module = make_hmc(mocker, "2 packets received")
     assert hmc.pingTest(" 1.2.3.4 ") == "Alive"
     args, kwargs = module.run_command.call_args
-    assert args[0] == ["ping", "-c", "2", "1.2.3.4"]
+    assert args[0] == ["ping", "-c", "2", "--", "1.2.3.4"]
     assert not kwargs.get('use_unsafe_shell', False)
 
 
@@ -47,8 +47,9 @@ def test_ping_test_payload_stays_one_argument(mocker, payload):
     args, kwargs = module.run_command.call_args
     assert isinstance(args[0], list)
     assert args[0][:3] == ["ping", "-c", "2"]
-    assert args[0][3] == payload.strip()
-    assert len(args[0]) == 4
+    assert args[0][3] == "--"
+    assert args[0][4] == payload.strip()
+    assert len(args[0]) == 5
     assert not kwargs.get('use_unsafe_shell', False)
 
 
@@ -56,7 +57,7 @@ def test_ssh_test_uses_argument_list_and_no_shell(mocker):
     hmc, module = make_hmc(mocker, "Alive")
     assert hmc.sshTest(" 1.2.3.4 ", " hscroot ") == "Alive"
     args, kwargs = module.run_command.call_args
-    assert args[0] == ["ssh", "-o", "ConnectTimeout=5", "-o", "Batchmode=yes", "hscroot@1.2.3.4", "echo", "Alive"]
+    assert args[0] == ["ssh", "-o", "ConnectTimeout=5", "-o", "Batchmode=yes", "--", "hscroot@1.2.3.4", "echo", "Alive"]
     assert not kwargs.get('use_unsafe_shell', False)
 
 
@@ -73,5 +74,6 @@ def test_ssh_test_payloads_stay_inside_one_argument(mocker, payload):
     for call in module.run_command.call_args_list:
         args, kwargs = call
         assert isinstance(args[0], list)
-        assert len(args[0]) == 8
+        assert len(args[0]) == 9
+        assert args[0][5] == "--"
         assert not kwargs.get('use_unsafe_shell', False)
