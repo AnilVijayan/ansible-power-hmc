@@ -106,7 +106,7 @@ def test_execute_with_private_key_file(cli, monkeypatch):
     hmc_cli_client, module = cli
     monkeypatch.setenv('ANSIBLE_PRIVATE_KEY_FILE', '/home/u/.ssh/key')
     hmc_cli_client.HmcCliConnection(module, "1.2.3.4", "hscroot", None).execute("lshmc -V")
-    cmd, _ = run_args(module)
+    cmd = run_args(module)[0]
     assert cmd == ['ssh', '-i', '/home/u/.ssh/key', '--', 'hscroot@1.2.3.4', 'lshmc -V']
 
 
@@ -114,7 +114,7 @@ def test_password_takes_precedence_over_private_key_file(cli, monkeypatch):
     hmc_cli_client, module = cli
     monkeypatch.setenv('ANSIBLE_PRIVATE_KEY_FILE', '/home/u/.ssh/key')
     hmc_cli_client.HmcCliConnection(module, "1.2.3.4", "hscroot", "pw").execute("lshmc -V")
-    cmd, _ = run_args(module)
+    cmd = run_args(module)[0]
     assert cmd[:4] == ['sshpass', '-p', 'pw', 'ssh']
     assert '-i' not in cmd
 
@@ -124,14 +124,14 @@ def test_host_key_checking_disabled(cli, monkeypatch, value):
     hmc_cli_client, module = cli
     monkeypatch.setenv('ANSIBLE_HOST_KEY_CHECKING', value)
     hmc_cli_client.HmcCliConnection(module, "1.2.3.4", "hscroot", "pw").execute("lshmc -V")
-    cmd, _ = run_args(module)
+    cmd = run_args(module)[0]
     assert cmd == ['sshpass', '-p', 'pw', 'ssh', '-o', 'StrictHostKeyChecking=no', '--', 'hscroot@1.2.3.4', 'lshmc -V']
 
 
 def test_host_key_checking_left_on_by_default(cli):
     hmc_cli_client, module = cli
     hmc_cli_client.HmcCliConnection(module, "1.2.3.4", "hscroot", "pw").execute("lshmc -V")
-    cmd, _ = run_args(module)
+    cmd = run_args(module)[0]
     assert 'StrictHostKeyChecking=no' not in cmd
 
 
@@ -172,7 +172,7 @@ def test_hmc_command_with_pipe_and_quotes_is_unmodified(cli):
     hmc_cli_client, module = cli
     cmd_in = 'lshmcusr -F name | grep -Ev "(root|hscpe)$"'
     hmc_cli_client.HmcCliConnection(module, "1.2.3.4", "hscroot", "pw").execute(cmd_in)
-    cmd, _ = run_args(module)
+    cmd = run_args(module)[0]
     assert cmd[-1] == cmd_in
 
 
