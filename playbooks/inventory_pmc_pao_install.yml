@@ -1,0 +1,52 @@
+---
+# Inventory for the ibm.power_hmc.pmc_pao_install role.
+#
+# This file holds hosts and connection details only. Deployment values (ISO path,
+# network, LPAR, passwords) are in vars/pmc_pao_install_vars.yml.
+# Secrets are read from environment variables on the Ansible controller:
+#   export HMC_PASSWORD=...        # HMC login password
+#   export PMC_PAO_PASSWORD=...    # password of the appliance 'pmcroot' account
+#
+# The role expects these group names and host aliases: hmcs/hmc_server,
+# pxe/pxe_server, repo/repo_server and vm.
+all:
+  children:
+    hmcs:
+      hosts:
+        hmc_server:
+          ansible_host: hmc-terra-03.phmc.tadn.ibm.com
+          ansible_user: hscroot
+          ansible_password: "{{ lookup('ansible.builtin.env', 'HMC_PASSWORD') }}"
+          ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+    # PXE/TFTP/DHCP server (dhcp-server and tftp-server are set up by the role).
+    # Key-based SSH login is assumed; add ansible_password only if you must use one.
+    pxe:
+      hosts:
+        pxe_server:
+          ansible_host: 10.48.18.36
+          ansible_user: root
+      vars:
+        ansible_python_interpreter: /usr/bin/python3
+        ansible_ssh_common_args: "-o StrictHostKeyChecking=accept-new"
+
+    # HTTP server hosting the extracted PMC ISO. May be the same machine as pxe.
+    repo:
+      hosts:
+        repo_server:
+          ansible_host: 10.48.18.36
+          ansible_user: root
+      vars:
+        ansible_python_interpreter: /usr/bin/python3
+        ansible_ssh_common_args: "-o StrictHostKeyChecking=accept-new"
+
+    # Target appliance LPAR.
+    vm:
+      hosts:
+        host_vm:
+          ansible_host: 10.48.208.244
+      vars:
+        ansible_user: pmcroot
+        ansible_password: "{{ lookup('ansible.builtin.env', 'PMC_PAO_PASSWORD') }}"
+        ansible_python_interpreter: /usr/bin/python3
+        ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"

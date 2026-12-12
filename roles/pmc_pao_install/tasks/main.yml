@@ -280,6 +280,13 @@
         ln -sf /etc/systemd/system/configure-poweriq-agentic.service "${SYSROOT}/etc/systemd/system/multi-user.target.wants/configure-poweriq-agentic.service" 2>/dev/null || true
         %end
       _chroot_hook: |
+        # Keep the static network from the kickstart; stop cloud-init from replacing it with a DHCP profile on first boot
+        mkdir -p /etc/cloud/cloud.cfg.d
+        echo "network: {config: disabled}" > /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
+        # cloud-init-local probes DHCP on net0 before NetworkManager starts; without this NM adopts that state as "external" and never applies the static profile
+        mkdir -p /etc/NetworkManager/conf.d
+        echo "[device]" > /etc/NetworkManager/conf.d/99-keep-configuration-no.conf
+        echo "keep-configuration=no" >> /etc/NetworkManager/conf.d/99-keep-configuration-no.conf
         [ -c /dev/nvram ] || mknod /dev/nvram c 10 144 2>/dev/null || true
         chmod 600 /dev/nvram 2>/dev/null || true
         bootlist -m both sda || bootlist -m normal sda || true
@@ -287,7 +294,7 @@
       _raw_ks: "{{ pmc_pao_install_iso_ks_check.content }}"
       _step_repos: "{{ _raw_ks | replace('file:///run/install/repo/', _repo_base ~ '/') | regex_replace('(?m)^[ \\t]*cdrom', 'url --url=\"' ~ _repo_base ~ '/BaseOS\"') }}"
       _step_net: "{{ _step_repos | regex_replace('(?m)^[ \\t]*network[ \\t]+--bootproto=.*$', _net_line) }}"
-      _step_post: "{{ _step_net | regex_replace('(?s)%post --nochroot.*?%end', _nochroot_replacement) | regex_replace('(?s)BOOT_DEVICE=.*?\nfi\b', _chroot_hook) }}"
+      _step_post: "{{ _step_net | regex_replace('(?s)%post --nochroot.*?%end', _nochroot_replacement) | regex_replace('(?s)BOOT_DEVICE=.*?\nfi\\b', _chroot_hook) }}"
       _step_console: "{{ _step_post | regex_replace('(?m)^[ \\t]*exec\\s*<\\s*/dev/tty\\d+.*$', '# exec < /dev/tty') | regex_replace('(?m)^[ \\t]*chvt\\s+\\d+.*$', '# chvt') | regex_replace('\\|\\s*tee\\s+/dev/tty\\d+', '') }}"
       _translated_ks: "{{ _step_console | replace('%packages --excludedocs', '%packages --excludedocs\npowerpc-utils\npowerpc-utils-core') if 'powerpc-utils' not in _step_console else _step_console }}"
   ansible.builtin.copy:
@@ -441,12 +448,12 @@
   delegate_to: localhost
 
 - name: Wait for host SSH authentication after install
-  no_log: true
+  #no_log: true
   run_once: true
   ansible.builtin.wait_for_connection:
       delay: 5
-      timeout: 300
-      sleep: 5
+      timeout: 1500
+      sleep: 10
   vars:
       ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
       ansible_host: "{{ pmc_pao_install_host_ip }}"
