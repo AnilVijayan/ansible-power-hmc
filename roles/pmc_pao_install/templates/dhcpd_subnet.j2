@@ -1,0 +1,1 @@
+subnet {{ pmc_pao_install_host_subnet }} netmask {{ pmc_pao_install_host_netmask }} { allow bootp; option routers {{ pmc_pao_install_host_gw }}; option domain-name-servers {{ pmc_pao_install_dns_ip }}; }

@@ -1,0 +1,8 @@
+host pmc-{{ pmc_pao_install_mac_address }} {
+    hardware ethernet {{ pmc_pao_install_hardware_ethernet }};
+    fixed-address {{ pmc_pao_install_host_ip }};
+    next-server {{ hostvars[groups['pxe'][0]].ansible_host }};
+    filename "{{ pmc_pao_install_core_file_path }}";
+    option host-name "{{ pmc_pao_install_lpar_name }}";
+    option tftp-server-name "{{ hostvars[groups['pxe'][0]].ansible_host }}";
+}

@@ -103,6 +103,7 @@
             name:
                 - dhcp-server
             state: present
+            lock_timeout: 300
         delegate_to: "{{ groups['pxe'][0] }}"
 
       - name: Calculate DHCP range from IP using bash only
@@ -189,6 +190,7 @@
             name: tftp-server
             state: present
             use_backend: dnf4
+            lock_timeout: 300
         delegate_to: "{{ groups['pxe'][0] }}"
 
       - name: Ensure TFTP root directory exists
@@ -219,6 +221,7 @@
             name: grub2-tools-extra
             state: present
             use_backend: dnf4
+            lock_timeout: 300
         delegate_to: "{{ groups['pxe'][0] }}"
 
       - name: Install wget package in pxe server
@@ -226,6 +229,7 @@
             name: wget
             state: present
             use_backend: dnf4
+            lock_timeout: 300
         delegate_to: "{{ groups['pxe'][0] }}"
 
       - name: Open TFTP ports in firewall
@@ -365,76 +369,102 @@
   changed_when: false
   delegate_to: "{{ groups['pxe'][0] }}"
 
-- name: Backup the dhcp file , if in case this blocks add any errors
+# Several runs of this role can use one PXE server at the same time. Everything
+# per VM is keyed by its MAC address (TFTP directory, kickstart, DHCP fragment).
+# The shared /etc/dhcp/pmc_pao_hosts.conf is rebuilt from all fragments by
+# pmc_pao_dhcp.sh under a lock on the PXE server, so runs never edit it directly.
+- name: Install the DHCP helper script on the PXE server
   run_once: true
-  ansible.builtin.command: cp /etc/dhcp/dhcpd.conf /tmp/dhcpd.conf
-  changed_when: false
+  ansible.builtin.copy:
+      src: pmc_pao_dhcp.sh
+      dest: /usr/local/sbin/pmc_pao_dhcp.sh
+      owner: root
+      group: root
+      mode: '0755'
   when: pmc_pao_install_enable_dhcp | bool
   delegate_to: "{{ groups['pxe'][0] }}"
 
-- name: DHCP block file to add lpar entry into dhcpd.conf
+- name: Create the DHCP fragment directory on the PXE server
   run_once: true
-  ansible.builtin.blockinfile:
-      dest: /etc/dhcp/dhcpd.conf
-      marker: "#{mark} Ansible module dhcp entry"
-      block: "{{ lookup('template', 'dhcpd_conf.j2') }}"
-      state: present
+  ansible.builtin.file:
+      path: /etc/dhcp/pmc_pao.d
+      state: directory
+      owner: root
+      group: root
+      mode: '0755'
   when: pmc_pao_install_enable_dhcp | bool
   delegate_to: "{{ groups['pxe'][0] }}"
 
-- name: Restart dhcp-server
+- name: Netboot the LPAR while its DHCP entry is in place
   run_once: true
-  ansible.builtin.systemd:
-      name: dhcpd
-      state: restarted
-  when: pmc_pao_install_enable_dhcp | bool
-  delegate_to: "{{ groups['pxe'][0] }}"
+  block:
+      - name: Write the DHCP host entry for this LPAR
+        ansible.builtin.template:
+            src: dhcpd_host.j2
+            dest: "/etc/dhcp/pmc_pao.d/{{ pmc_pao_install_mac_address }}.conf"
+            owner: root
+            group: root
+            mode: '0644'
+        when: pmc_pao_install_enable_dhcp | bool
+        delegate_to: "{{ groups['pxe'][0] }}"
 
-- name: Lparnetboot operation on target lpar # noqa: ignore-errors
-  run_once: true
-  connection: local
-  collections:
-      - ibm.power_hmc
-  powervm_lpar_instance:
-      hmc_host: "{{ hostvars['hmc_server'].ansible_host }}"
-      hmc_auth: "{{ pmc_pao_install_curr_hmc_auth }}"
-      system_name: "{{ pmc_pao_install_managed_system }}"
-      vm_name: "{{ pmc_pao_install_lpar_name }}"
-      install_settings:
-          vm_ip: "{{ pmc_pao_install_host_ip }}"
-          nim_ip: "{{ hostvars['pxe_server'].ansible_host }}"
-          nim_gateway: "{{ pmc_pao_install_host_gw }}"
-          nim_subnetmask: "{{ pmc_pao_install_host_netmask }}"
-          vm_mac: "{{ pmc_pao_install_mac_address }}"
-          timeout: 11
-      action: install_os
-  ignore_errors: true
-  delegate_to: "{{ groups['hmcs'][0] }}"
+      - name: Write the DHCP subnet entry for this LPAR
+        ansible.builtin.template:
+            src: dhcpd_subnet.j2
+            dest: "/etc/dhcp/pmc_pao.d/{{ pmc_pao_install_mac_address }}.subnet"
+            owner: root
+            group: root
+            mode: '0644'
+        when: pmc_pao_install_enable_dhcp | bool
+        delegate_to: "{{ groups['pxe'][0] }}"
 
-- name: Revert the DHCP configuration changes in PXE server, take a backup of configuration file
-  run_once: true
-  ansible.builtin.command: cp /etc/dhcp/dhcpd.conf /tmp/dhcpd.conf
-  changed_when: false
-  when: pmc_pao_install_enable_dhcp | bool
-  delegate_to: "{{ groups['pxe'][0] }}"
+      - name: Rebuild the shared DHCP configuration and restart dhcpd if it changed
+        ansible.builtin.command: "/usr/local/sbin/pmc_pao_dhcp.sh assemble {{ pmc_pao_install_mac_address }} --restart"
+        register: pmc_pao_install_dhcp_assemble
+        changed_when: "'pmc_pao_dhcp: changed' in pmc_pao_install_dhcp_assemble.stdout"
+        when: pmc_pao_install_enable_dhcp | bool
+        delegate_to: "{{ groups['pxe'][0] }}"
 
-- name: Block file
-  run_once: true
-  ansible.builtin.blockinfile:
-      dest: /etc/dhcp/dhcpd.conf
-      marker: "#{mark} Ansible module dhcp entry"
-      block: "{{ lookup('template', 'dhcpd_conf.j2') }}"
-      state: absent
-  when: pmc_pao_install_enable_dhcp | bool
-  delegate_to: "{{ groups['pxe'][0] }}"
+      - name: Lparnetboot operation on target lpar # noqa: ignore-errors
+        connection: local
+        collections:
+            - ibm.power_hmc
+        powervm_lpar_instance:
+            hmc_host: "{{ hostvars['hmc_server'].ansible_host }}"
+            hmc_auth: "{{ pmc_pao_install_curr_hmc_auth }}"
+            system_name: "{{ pmc_pao_install_managed_system }}"
+            vm_name: "{{ pmc_pao_install_lpar_name }}"
+            install_settings:
+                vm_ip: "{{ pmc_pao_install_host_ip }}"
+                nim_ip: "{{ hostvars['pxe_server'].ansible_host }}"
+                nim_gateway: "{{ pmc_pao_install_host_gw }}"
+                nim_subnetmask: "{{ pmc_pao_install_host_netmask }}"
+                vm_mac: "{{ pmc_pao_install_mac_address }}"
+                timeout: 11
+            action: install_os
+        ignore_errors: true
+        delegate_to: "{{ groups['hmcs'][0] }}"
 
-- name: Restart dhcp-server
-  run_once: true
-  ansible.builtin.systemd:
-      name: dhcpd
-      state: restarted
-  when: pmc_pao_install_enable_dhcp | bool
-  delegate_to: "{{ groups['pxe'][0] }}"
+  always:
+      # Runs even if a step above failed, so a failed run does not leave its entry behind.
+      # No dhcpd restart here: the VM is past BOOTP and a restart would only
+      # interrupt other installs; the next run's rebuild picks the change up.
+      - name: Remove the DHCP entries for this LPAR
+        ansible.builtin.file:
+            path: "/etc/dhcp/pmc_pao.d/{{ pmc_pao_install_mac_address }}.{{ item }}"
+            state: absent
+        loop:
+            - conf
+            - subnet
+        when: pmc_pao_install_enable_dhcp | bool
+        delegate_to: "{{ groups['pxe'][0] }}"
+
+      - name: Rebuild the shared DHCP configuration without this LPAR
+        ansible.builtin.command: "/usr/local/sbin/pmc_pao_dhcp.sh assemble {{ pmc_pao_install_mac_address }}"
+        register: pmc_pao_install_dhcp_cleanup
+        changed_when: "'pmc_pao_dhcp: changed' in pmc_pao_install_dhcp_cleanup.stdout"
+        when: pmc_pao_install_enable_dhcp | bool
+        delegate_to: "{{ groups['pxe'][0] }}"
 
 - name: Wait for TCP Port 22 to open on target LPAR (Lightweight socket poll)
   run_once: true
@@ -448,7 +478,7 @@
   delegate_to: localhost
 
 - name: Wait for host SSH authentication after install
-  #no_log: true
+  no_log: true
   run_once: true
   ansible.builtin.wait_for_connection:
       delay: 5

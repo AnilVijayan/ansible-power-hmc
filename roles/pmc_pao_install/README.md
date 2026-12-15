@@ -18,6 +18,7 @@ This document provides a comprehensive technical breakdown of the end-to-end aut
 4. [User Authentication & Security Baseline](#4-user-authentication--security-baseline)
 5. [Day-1 Appliance Initialization (Stage 2 Architecture)](#5-day-1-appliance-initialization-stage-2-architecture)
 6. [Summary Workflow Diagram](#6-summary-workflow-diagram)
+7. [Concurrent Installs on One PXE Server](#7-concurrent-installs-on-one-pxe-server)
 
 ---
 
@@ -360,3 +361,29 @@ sequenceDiagram
     Ansible->>LPAR: Verify HTTP 200 on https://<LPAR_IP>/dashboard/login
     Note over Ansible,LPAR: Appliance Deployment Complete & Live
 ```
+
+---
+
+## 7. Concurrent Installs on One PXE Server
+
+The role installs one appliance per run. Several runs (for example, one CI job per VM) can use the same PXE server at the same time, each with its own LPAR and MAC address.
+
+Everything created per VM is keyed by its MAC address, so runs do not touch each other's files:
+
+| Item | Location on the PXE/repo server |
+|---|---|
+| TFTP tree (kernel, initrd, GRUB) | `/var/lib/tftpboot/<MAC>/` |
+| Kickstart | `/var/www/html/<distro>_<aa:bb:..>.ks` |
+| DHCP host entry (temporary) | `/etc/dhcp/pmc_pao.d/<MAC>.conf` and `<MAC>.subnet` |
+
+`dhcpd` reads a single configuration, so it is the one shared resource. The role never edits `dhcpd.conf` for a VM. Instead it calls `/usr/local/sbin/pmc_pao_dhcp.sh`, which (under a lock) rebuilds `/etc/dhcp/pmc_pao_hosts.conf` from all fragments in `/etc/dhcp/pmc_pao.d/`, validates the result with `dhcpd -t`, and restarts `dhcpd` only if the content changed. If dhcpd rejects the result, the offending VM's fragments are renamed `*.rejected`, the previous file is restored, and that run fails while the others continue. A run removes its own fragments when netboot finishes, or fails.
+
+Requirements and limits:
+
+- Prepare the PXE server once before starting parallel jobs: run a single install first (or install `dhcp-server`, `tftp-server`, `grub2-tools-extra` and `wget` yourself). Those one-time setup tasks are not safe to run from several jobs at the same moment.
+- Each concurrent run needs its own LPAR and its own `pmc_pao_install_host_ip`. Two runs for the same MAC or the same IP will conflict.
+- Run with distinct inventories or `--limit` so each run has exactly one host in the `vm` group. The role is written for a single VM per run.
+- The first run on a PXE server converts the old `#BEGIN Ansible module dhcp entry` block in `dhcpd.conf` (if present) to the new scheme by deleting it, and adds one `include` line. Do not start the first run while an install made with the previous version is still in its DHCP phase.
+- `dhcpd` is restarted when an entry is added. A restart takes a moment, and a client that sends BOOTP during that moment retries, so a netboot may take a few seconds longer when other installs start at the same time.
+- The HMC and the repository server see the concurrent load (netboot sessions, and about 130 MB of TFTP files plus the RPM downloads per VM). Start with 2-3 parallel jobs and increase from there.
+- Leftover fragments from a run that was killed are deleted automatically after 12 hours.
