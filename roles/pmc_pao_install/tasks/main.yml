@@ -425,7 +425,7 @@
         when: pmc_pao_install_enable_dhcp | bool
         delegate_to: "{{ groups['pxe'][0] }}"
 
-      - name: Lparnetboot operation on target lpar # noqa: ignore-errors
+      - name: Lparnetboot operation on target lpar
         connection: local
         collections:
             - ibm.power_hmc
@@ -442,7 +442,6 @@
                 vm_mac: "{{ pmc_pao_install_mac_address }}"
                 timeout: 11
             action: install_os
-        ignore_errors: true
         delegate_to: "{{ groups['hmcs'][0] }}"
 
   always:
