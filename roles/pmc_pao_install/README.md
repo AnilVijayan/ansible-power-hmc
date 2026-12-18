@@ -382,7 +382,8 @@ Requirements and limits:
 
 - Prepare the PXE server once before starting parallel jobs: run a single install first (or install `dhcp-server`, `tftp-server`, `grub2-tools-extra` and `wget` yourself). Those one-time setup tasks are not safe to run from several jobs at the same moment.
 - Each concurrent run needs its own LPAR and its own `pmc_pao_install_host_ip`. Two runs for the same MAC or the same IP will conflict.
-- Run with distinct inventories or `--limit` so each run has exactly one host in the `vm` group. The role is written for a single VM per run.
+- Start one job per VM with `-e pmc_vm_ip=<ip> -e pmc_vm_lpar_name=<lpar> -e pmc_vm_hostname=<fqdn>`. The demo playbook then installs only that VM. Without `pmc_vm_ip` it installs every host in the `vm` group, one after another (`serial: 1`). The role itself handles one VM per run.
+- After a successful install (the appliance answers on port 22) the role deletes `/var/lib/tftpboot/<MAC>/` (about 134 MB) on the PXE server. A failed run keeps it for debugging, and the next run of the same VM replaces it. Set `pmc_pao_install_cleanup_tftp: false` to keep the files. The kickstart (about 12 KB) is not removed.
 - The first run on a PXE server converts the old `#BEGIN Ansible module dhcp entry` block in `dhcpd.conf` (if present) to the new scheme by deleting it, and adds one `include` line. Do not start the first run while an install made with the previous version is still in its DHCP phase.
 - `dhcpd` is restarted when an entry is added. A restart takes a moment, and a client that sends BOOTP during that moment retries, so a netboot may take a few seconds longer when other installs start at the same time.
 - The HMC and the repository server see the concurrent load (netboot sessions, and about 130 MB of TFTP files plus the RPM downloads per VM). Start with 2-3 parallel jobs and increase from there.

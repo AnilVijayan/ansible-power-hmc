@@ -1,14 +1,20 @@
 ---
 # Inventory for the ibm.power_hmc.pmc_pao_install role.
 #
-# This file holds hosts and connection details only. Deployment values (ISO path,
-# network, LPAR, passwords) are in vars/pmc_pao_install_vars.yml.
+# This file holds hosts and connection details, plus the values that differ per
+# appliance (its IP, LPAR name and hostname). Values shared by every install (ISO path,
+# gateway, DNS, ...) are in vars/pmc_pao_install_vars.yml.
 # Secrets are read from environment variables on the Ansible controller:
 #   export HMC_PASSWORD=...        # HMC login password
 #   export PMC_PAO_PASSWORD=...    # password of the appliance 'pmcroot' account
 #
+# Run the playbook without arguments to install every host in the 'vm' group one
+# after another, or pass -e pmc_vm_ip=<ip> -e pmc_vm_lpar_name=<name>
+# -e pmc_vm_hostname=<fqdn> to install a single appliance that need not be listed here.
+# Every host in 'vm' must have its own ansible_host and pmc_pao_install_lpar_name.
+#
 # The role expects these group names and host aliases: hmcs/hmc_server,
-# pxe/pxe_server, repo/repo_server and vm.
+# pxe/pxe_server, repo/repo_server and vm (one host per appliance LPAR).
 all:
   children:
     hmcs:
@@ -40,11 +46,22 @@ all:
         ansible_python_interpreter: /usr/bin/python3
         ansible_ssh_common_args: "-o StrictHostKeyChecking=accept-new"
 
-    # Target appliance LPAR.
+    # Target appliance LPARs: one host per appliance. ansible_host is the static
+    # IP the appliance is given.
     vm:
       hosts:
-        host_vm:
+        vm-244:
           ansible_host: 10.48.208.244
+          pmc_pao_install_lpar_name: lpar-244
+          pmc_pao_install_hostname: pmc-zz2-aops-vm1.phmc.tadn.ibm.com
+        vm-245:
+          ansible_host: 10.48.208.245
+          pmc_pao_install_lpar_name: lpar-245
+          pmc_pao_install_hostname: pmc-zz2-aops-vm2.phmc.tadn.ibm.com
+        vm-146:
+          ansible_host: 10.48.209.146
+          pmc_pao_install_lpar_name: Anil-DND
+          pmc_pao_install_hostname: pmc-zz2-aops-vm3.phmc.tadn.ibm.com
       vars:
         ansible_user: pmcroot
         ansible_password: "{{ lookup('ansible.builtin.env', 'PMC_PAO_PASSWORD') }}"

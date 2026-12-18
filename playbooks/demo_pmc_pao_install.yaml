@@ -3,14 +3,84 @@
 #
 #   export HMC_PASSWORD=...
 #   export PMC_PAO_PASSWORD=...
-#   ANSIBLE_ROLES_PATH=../roles ansible-playbook demo_pmc_pao_install.yaml \
-#     -i inventory_pmc_pao_install.yml [--tags stage1|stage2]
 #
-# Every deployment value lives in vars/pmc_pao_install_vars.yml.
-# The inventory holds only host and connection details.
+# Which appliance(s) are installed depends on the arguments:
+#
+#   1. -e pmc_vm_ip=... : install that one appliance, for example from a Jenkins job
+#      (it does not need to be in the inventory):
+#        ANSIBLE_ROLES_PATH=../roles ansible-playbook -i inventory_pmc_pao_install.yml \
+#          demo_pmc_pao_install.yaml -e pmc_vm_ip=10.48.208.244 \
+#          -e pmc_vm_lpar_name=lpar-244 -e pmc_vm_hostname=pmc-vm1.example.com
+#      All three are required. Do not pass ansible_host with -e: extra vars
+#      apply to every host, including the HMC and the PXE server.
+#
+#   2. no pmc_vm_ip : install every appliance in the inventory group 'vm'.
+#      Stage 1 (netboot and install) runs the appliances one after another,
+#      because the role handles one VM per play. If one appliance fails, the
+#      run stops there: the remaining appliances are not installed and Stage 2
+#      does not run. Stage 2 (initialisation) runs on all of them in parallel.
+#      For simultaneous or independent installs, start one run per appliance
+#      (case 1), for example as separate Jenkins jobs.
+#
+# Add [--tags stage1|stage2] to run only one stage. Values shared by all installs
+# live in vars/pmc_pao_install_vars.yml.
 
+- name: Select the appliance(s) to install
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tags: always
+  tasks:
+    - name: Require at least one appliance
+      ansible.builtin.assert:
+        that: (pmc_vm_ip is defined) or (groups['vm'] | default([]) | length > 0)
+        fail_msg: >-
+          Pass -e pmc_vm_ip=<ip> -e pmc_vm_lpar_name=<name> -e pmc_vm_hostname=<fqdn>,
+          or define hosts in the 'vm' inventory group.
+
+    - name: Require every appliance in the 'vm' group to have its own IP and LPAR name
+      ansible.builtin.assert:
+        that:
+          - (groups['vm'] | map('extract', hostvars, 'ansible_host') | unique | list | length) == (groups['vm'] | length)
+          - (groups['vm'] | map('extract', hostvars, 'pmc_pao_install_lpar_name') | unique | list | length) == (groups['vm'] | length)
+        fail_msg: "Two hosts in the 'vm' group share an ansible_host or a pmc_pao_install_lpar_name."
+      when: pmc_vm_ip is not defined
+
+    - name: Require a valid IPv4 address, an LPAR name and a hostname
+      ansible.builtin.assert:
+        that:
+          - pmc_vm_ip is match('^((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])$')
+          - (pmc_vm_lpar_name | default('')) | length > 0
+          - (pmc_vm_hostname | default('')) | length > 0
+        fail_msg: >-
+          pmc_vm_ip must be an IPv4 address, and pmc_vm_lpar_name and pmc_vm_hostname must be set
+          (got ip='{{ pmc_vm_ip }}', lpar='{{ pmc_vm_lpar_name | default('') }}', hostname='{{ pmc_vm_hostname | default('') }}').
+      when: pmc_vm_ip is defined
+
+    - name: Create the appliance host from the supplied values
+      ansible.builtin.add_host:
+        name: "pmc-{{ pmc_vm_ip | replace('.', '-') }}"
+        groups:
+          - vm
+          - pmc_selected
+        ansible_host: "{{ pmc_vm_ip }}"
+        pmc_pao_install_lpar_name: "{{ pmc_vm_lpar_name }}"
+        pmc_pao_install_hostname: "{{ pmc_vm_hostname }}"
+      when: pmc_vm_ip is defined
+
+    - name: Select every appliance in the 'vm' inventory group
+      ansible.builtin.add_host:
+        name: "{{ item }}"
+        groups: pmc_selected
+      loop: "{{ groups['vm'] }}"
+      when: pmc_vm_ip is not defined
+
+# The role does its per-VM steps once per play (run_once), so Stage 1 handles one
+# appliance at a time. When an appliance fails, Ansible ends the play: with serial,
+# a batch in which every host failed stops the rest of the run.
 - name: Stage 1 - Deploy PMC PAO appliance LPAR via Network Netboot
-  hosts: vm
+  hosts: pmc_selected
+  serial: 1
   collections:
     - ibm.power_hmc
   gather_facts: false
@@ -24,7 +94,7 @@
     - role: pmc_pao_install
 
 - name: Stage 2 - Post-Provisioning Appliance Initialization & Health Check
-  hosts: vm
+  hosts: pmc_selected
   gather_facts: false
   become: true
   vars_files:

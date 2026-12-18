@@ -17,6 +17,10 @@ pmc_pao_install_network_name: "VLAN1-ETHERNET0"
 # Enable/Disable DHCP (required for Open Firmware BOOTP boot filename discovery)
 pmc_pao_install_enable_dhcp: true
 
+# Remove this VM's /var/lib/tftpboot/<MAC> tree (about 134 MB) once the install
+# has succeeded. A failed run keeps its files for debugging.
+pmc_pao_install_cleanup_tftp: true
+
 # Target appliance network details (no usable defaults, must be supplied)
 pmc_pao_install_host_ip: ""
 pmc_pao_install_host_gw: ""

@@ -20,9 +20,11 @@ pmc_pao_install_repo_port: 80
 # -----------------------------------------------------------------------------
 # 2. Appliance network configuration
 # -----------------------------------------------------------------------------
-# The appliance address comes from the inventory (host_vm: ansible_host)
-pmc_pao_install_host_ip: "{{ hostvars['host_vm'].ansible_host }}"
-pmc_pao_install_hostname: "pmc-zz2-aops-vm1.phmc.tadn.ibm.com"
+# The appliance address, hostname and LPAR name differ per appliance: they come from
+# the inventory host being installed, or from -e pmc_vm_ip / pmc_vm_lpar_name / pmc_vm_hostname.
+# hostvars always returns the inventory value, so this does not loop with the
+# per-task ansible_host override the role uses.
+pmc_pao_install_host_ip: "{{ hostvars[inventory_hostname].ansible_host }}"
 pmc_pao_install_host_gw: "10.48.208.1"
 pmc_pao_install_host_subnet: "10.48.208.0"
 pmc_pao_install_host_netmask: "255.255.240.0"
@@ -32,7 +34,6 @@ pmc_pao_install_dns_ip: "9.5.175.8"
 # 3. LPAR on the HMC (the HMC itself is defined in the inventory)
 # -----------------------------------------------------------------------------
 pmc_pao_install_managed_system: "pmc-zz2-fsp"
-pmc_pao_install_lpar_name: "lpar-244"
 pmc_pao_install_network_name: "VLAN1-ETHERNET0"
 pmc_pao_install_proc: 2
 pmc_pao_install_mem: 4096

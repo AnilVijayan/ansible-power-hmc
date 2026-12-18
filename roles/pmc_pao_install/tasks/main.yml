@@ -477,6 +477,16 @@
       sleep: 15
   delegate_to: localhost
 
+- name: Remove this VM's netboot files from the PXE server TFTP path
+  run_once: true
+  ansible.builtin.file:
+      path: "/var/lib/tftpboot/{{ pmc_pao_install_mac_address }}"
+      state: absent
+  when:
+      - pmc_pao_install_cleanup_tftp | bool
+      - pmc_pao_install_mac_address | length == 12
+  delegate_to: "{{ groups['pxe'][0] }}"
+
 - name: Wait for host SSH authentication after install
   no_log: true
   run_once: true
@@ -500,10 +510,10 @@
       ansible_user: "{{ pmc_pao_install_host_user }}"
       ansible_password: "{{ pmc_pao_install_host_password }}"
       ansible_python_interpreter: "/usr/bin/python3"
-  delegate_to: "{{ groups['vm'][0] }}"
+  delegate_to: "{{ inventory_hostname }}"
 
 - name: Print OS info from the VM
   run_once: true
   ansible.builtin.debug:
       msg: "Distribution: {{ ansible_facts['distribution'] }}, Version: {{ ansible_facts['distribution_version'] }}"
-  delegate_to: "{{ groups['vm'][0] }}"
+  delegate_to: "{{ inventory_hostname }}"
